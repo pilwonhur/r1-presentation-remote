@@ -1,12 +1,13 @@
 // R1 Presenter — Even Hub app entry point.
 //
-// The phone screen is used only to enter the code shown on the Mac and to end the session
-// (UI-1). During the talk everything the presenter needs appears on the glasses.
+// Works with or without the G2 glasses (PRD UI-5): the R1 ring works on its own. The relay
+// link and the ring input start first; the glasses page is created only when the glasses are
+// available and never holds anything else up.
 
 import { waitForEvenAppBridge, type EvenAppBridge } from '@evenrealities/even_hub_sdk';
 import { RELAY_URL } from './generated/config.ts';
-import { GlassesDisplay, glassesText } from './glasses.ts';
-import { classify, SWIPES_ENABLED } from './input.ts';
+import { GlassesDisplay, glassesText, withTimeout, type GlassesState } from './glasses.ts';
+import { classify, SWIPES_ENABLED, type SlideAction } from './input.ts';
 import { relayWebSocketURL } from './protocol.ts';
 import { Remote, type RemoteView, type SocketLike } from './remote.ts';
 
@@ -26,7 +27,8 @@ const ui = {
   gesture: $('gesture'),
   log: $('log'),
   lastInput: $('last-input'),
-  glassesPage: $('glasses-page'),
+  glasses: $('glasses'),
+  glassesRetry: $<HTMLButtonElement>('glasses-retry'),
 };
 
 const logLines: string[] = [];
@@ -51,7 +53,15 @@ const STATUS_TEXT: Record<RemoteView['status'], string> = {
   session_ended: '세션 종료',
 };
 
-function render(view: RemoteView, display: GlassesDisplay | null): void {
+const GLASSES_TEXT: Record<GlassesState, string> = {
+  unknown: '확인 중',
+  absent: '연결 안 됨 — 링만으로 사용 중',
+  creating: '화면 준비 중',
+  shown: '연결됨 · 상태 표시 중',
+  failed: '화면을 만들지 못함 — 링만으로 사용 중',
+};
+
+function render(view: RemoteView, display: GlassesDisplay): void {
   ui.link.textContent = view.linkOpen ? '중계 서버 연결됨' : '중계 서버 연결 안 됨 · Tailscale을 확인하세요';
   ui.link.className = view.linkOpen ? 'ok' : 'warn';
   ui.state.textContent = STATUS_TEXT[view.status];
@@ -59,20 +69,35 @@ function render(view: RemoteView, display: GlassesDisplay | null): void {
   ui.pairBlock.hidden = view.paired;
   ui.session.hidden = !view.paired;
   ui.pairMessage.textContent = view.pairMessage;
-  display?.show(glassesText(view));
+  display.show(glassesText(view));
+}
+
+/** Device status as the SDK reports it; only the fields used here. */
+interface StatusLike {
+  connectType?: string;
+  isInCase?: boolean;
+}
+
+function glassesUsable(status: StatusLike | null | undefined): boolean {
+  return !!status && status.connectType === 'connected' && status.isInCase !== true;
 }
 
 async function main(): Promise<void> {
   ui.gesture.textContent = SWIPES_ENABLED
-    ? '다음: 링 탭 또는 아래로 스와이프 · 이전: 두 번 탭 또는 위로 스와이프 (안경테 스와이프도 동작)'
-    : '다음: 링 탭 · 이전: 두 번 탭';
+    ? '링: 탭 = 다음, 두 번 탭 = 이전 · 스와이프: 아래 = 다음, 위 = 이전 (안경테 스와이프도 동작)'
+    : '링: 탭 = 다음, 두 번 탭 = 이전';
 
   const bridge: EvenAppBridge = await waitForEvenAppBridge();
   const display = new GlassesDisplay(bridge);
+  display.log = log;
+  display.onState = (state) => {
+    ui.glasses.textContent = GLASSES_TEXT[state];
+    ui.glassesRetry.hidden = state === 'shown' || state === 'creating';
+  };
 
   let phoneName = 'iPhone';
   try {
-    const user = await bridge.getUserInfo();
+    const user = await withTimeout(bridge.getUserInfo(), 2_000, null);
     const name = (user as { name?: string } | null)?.name;
     if (name) phoneName = `${name}'s iPhone`;
   } catch {
@@ -91,12 +116,13 @@ async function main(): Promise<void> {
   });
   remote.onChange = (view) => render(view, display);
 
-  const created = await display.create(glassesText(remote.view()));
-  ui.glassesPage.textContent = created ? '만들어짐' : '실패 — 입력을 받을 수 없음';
-  log(created ? 'ev=glasses_page_ok' : 'ev=glasses_page_failed');
+  const send = (action: SlideAction, from: string) => {
+    const result = remote.tap(action);
+    log(`ev=${from} action=${action} ${result}`);
+  };
 
-  // IN-1..IN-6: one ring gesture → at most one command. Every event is logged with its raw
-  // contents for the R1 input check (PRD §7.1).
+  // IN-1..IN-6: one gesture → at most one command. Every event is logged with its raw
+  // contents for the input check (PRD §7.1).
   let inputCount = 0;
   bridge.onEvenHubEvent((event) => {
     const c = classify(event); // taps: ring only; swipes: any source (IN-3, IN-4)
@@ -110,10 +136,7 @@ async function main(): Promise<void> {
     const summary = `#${inputCount} ${c.kind} type=${c.eventType ?? '-'} src=${c.source ?? '-'} → ${c.action ?? c.note}`;
     ui.lastInput.textContent = `${summary}\n${raw}`;
     log(`in ${summary} raw=${raw}`);
-    if (c.action) {
-      const result = remote.tap(c.action);
-      if (result === 'dropped') log('ev=tap_dropped');
-    }
+    if (c.action) send(c.action, 'ring');
   });
 
   ui.pairForm.addEventListener('submit', (e) => {
@@ -127,8 +150,26 @@ async function main(): Promise<void> {
     await bridge.shutDownPageContainer(1); // root page: system asks to confirm
   });
 
+  // The remote starts regardless of the glasses (UI-5).
   render(remote.view(), display);
   await remote.start();
+
+  // Glasses: create their page only when they are available, and again when they connect.
+  ui.glassesRetry.addEventListener('click', () => void display.ensure());
+  bridge.onDeviceStatusChanged((status) => {
+    const s = status as StatusLike;
+    log(`ev=device conn=${s.connectType ?? '-'} inCase=${s.isInCase ?? '-'}`);
+    if (glassesUsable(s)) void display.ensure();
+    else display.markAbsent();
+  });
+  const info = await withTimeout(bridge.getDeviceInfo(), 2_000, null);
+  const status = info?.status as StatusLike | undefined;
+  log(`ev=device_info model=${info?.model ?? '-'} conn=${status?.connectType ?? '-'} inCase=${status?.isInCase ?? '-'}`);
+  if (!info || glassesUsable(status)) {
+    void display.ensure(); // unknown or usable: try once
+  } else {
+    display.markAbsent();
+  }
 }
 
 main().catch((error) => log(`ev=startup_failed ${String(error)}`));
