@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>R1 Presenter</title>
+    <style>
+      /* The Even app shows this page on a white background whatever the phone's appearance
+         setting, so colours are fixed rather than following dark mode. */
+      :root { color-scheme: light; font-family: -apple-system, system-ui, sans-serif; }
+      html, body { background: #ffffff; color: #1d1d1f; }
+      [hidden] { display: none !important; }
+      body { margin: 0; padding: 20px 18px 40px; line-height: 1.45; }
+      h1 { font-size: 20px; margin: 0 0 14px; }
+      .card { border: 1px solid #d2d2d7; border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+      .row { display: flex; justify-content: space-between; gap: 12px; margin: 4px 0; }
+      .label { color: #6e6e73; }
+      .ok { color: #1a7f37; }
+      .warn { color: #b35900; }
+      form { display: flex; gap: 8px; margin-top: 8px; }
+      input { flex: 1; min-width: 0; font-size: 28px; letter-spacing: 6px; text-align: center; padding: 8px; border-radius: 10px; border: 1px solid #c7c7cc; background: #ffffff; color: #1d1d1f; font-variant-numeric: tabular-nums; }
+      input::placeholder { color: #c7c7cc; }
+      button { flex: none; white-space: nowrap; font-size: 16px; padding: 10px 16px; border-radius: 10px; border: 1px solid #c7c7cc; background: #ffffff; color: #1d1d1f; }
+      button.primary { background: #0a66d8; border-color: #0a66d8; color: #ffffff; }
+      .hint { font-size: 13px; color: #6e6e73; margin: 6px 0 0; }
+      #pair-message { color: #b35900; font-size: 14px; min-height: 1em; margin-top: 6px; }
+      pre { font-size: 11px; white-space: pre-wrap; word-break: break-all; color: #3a3a3c; max-height: 260px; overflow: auto; margin: 0; }
+    </style>
+  </head>
+  <body>
+    <h1>R1 발표 리모컨</h1>
+
+    <div class="card">
+      <div class="row"><span class="label">안경 화면</span><span id="glasses-page">-</span></div>
+      <div class="label" style="margin-top:6px">마지막 입력 (링이나 안경테를 조작하면 여기에 표시)</div>
+      <pre id="last-input">아직 받은 입력 없음</pre>
+    </div>
+
+    <div class="card">
+      <div class="row"><span class="label">중계 서버</span><span id="link">-</span></div>
+      <div class="row"><span class="label">상태</span><span id="state">-</span></div>
+      <div class="row"><span class="label">연결된 Mac</span><span id="mac">-</span></div>
+    </div>
+
+    <div class="card" id="pair-form-card">
+      <div id="pair-block">
+        <form id="pair-form" autocomplete="off">
+          <input id="code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" placeholder="000000" aria-label="Mac에 표시된 6자리 코드" />
+          <button class="primary" type="submit">연결</button>
+        </form>
+        <p class="hint">Mac의 메뉴 막대에서 R1 수신기를 열어 ‘연결 코드 받기’를 누르고, 표시된 코드를 입력하세요.</p>
+        <div id="pair-message"></div>
+      </div>
+      <div id="session" hidden>
+        <p class="hint" id="gesture"></p>
+        <button id="end" type="button">세션 종료</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <button id="exit" type="button">앱 종료</button>
+      <p class="hint">앱을 종료하면 링으로 슬라이드가 움직이지 않습니다.</p>
+    </div>
+
+    <div class="card">
+      <div class="label">입력·연결 기록</div>
+      <pre id="log"></pre>
+    </div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

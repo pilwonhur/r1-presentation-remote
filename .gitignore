@@ -1,0 +1,20 @@
+# Build output and dependencies
+build/
+mac/.build/
+mac/.swiftpm/
+even-app/node_modules/
+even-app/dist/
+*.ehpk
+
+# Generated from config/relay.json
+even-app/app.json
+even-app/src/generated/
+
+# Personal settings: your relay address (copy config/relay.example.json)
+config/relay.json
+
+# Local notes and the original draft (contain private details)
+worklog/
+PRD_init.m
+
+.DS_Store
