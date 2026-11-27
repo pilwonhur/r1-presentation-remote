@@ -82,3 +82,7 @@ cd even-app && npm test       # 발표 앱 20개
 2. iPhone 잠금 중 링 입력 전달과 연결 유지
 3. 쓰는 발표 프로그램(PowerPoint, Keynote 등)에서 화살표 키 한 번이 애니메이션 한 단계인지, 발표자 보기에서도 같은지
 4. Even 앱에서 Tailscale 주소로 `wss://` 연결이 되는지
+
+## 라이선스
+
+MIT — [`LICENSE`](LICENSE) 참고.
